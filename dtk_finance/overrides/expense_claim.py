@@ -3,6 +3,10 @@
 
 """Expense Claim with VAT per invoice row, posted to the GL one line per invoice.
 
+Account: a row with a project (its own, or the claim's) posts to the company's Capital Work in
+Progress Account instead of its Expense Claim Type's account; a row without one posts to the
+type's account, as in HRMS. The VAT stays on the Input VAT Account either way.
+
 One expense row is one invoice. Its VAT is VAT Rate (custom field, default 15) % of the
 sanctioned amount, 0 when the claim is Rejected; Amount + VAT is the two together. Amounts are
 before VAT: the VAT is paid on top.
@@ -26,6 +30,7 @@ import frappe
 from frappe import _
 from frappe.utils import flt
 from hrms.hr.doctype.expense_claim.expense_claim import ExpenseClaim as HRMSExpenseClaim
+from hrms.hr.doctype.expense_claim.expense_claim import get_expense_claim_account
 
 ROW_DOCTYPES = ("Expense Claim Detail", "Expense Taxes and Charges")
 
@@ -57,11 +62,38 @@ def get_input_vat_account(company: str) -> str:
 	return account
 
 
+def get_cwip_account(company: str) -> str:
+	account = frappe.get_cached_value("Company", company, "capital_work_in_progress_account")
+	if not account:
+		frappe.throw(
+			_(
+				"Set the Capital Work in Progress Account on Company {0}: expense rows with a project post there."
+			).format(frappe.bold(company)),
+			title=_("No Capital Work in Progress Account"),
+		)
+	return account
+
+
 class ExpenseClaim(HRMSExpenseClaim):
 	def validate(self):
-		# Before HRMS's validate, which totals the taxes table this fills.
+		# Before HRMS's validate, which keeps a row's account once set and totals the taxes table.
+		self.set_row_accounts()
 		self.set_row_vat()
 		super().validate()
+
+	def set_row_accounts(self):
+		"""A row with a project posts to CWIP, any other row to its Expense Claim Type's account.
+
+		Set on every save, so taking the project off a row puts it back on the type's account.
+		HRMS posts a row with the claim's project when the row has none, so that counts too.
+		"""
+		cwip = None
+		for row in self.expenses:
+			if row.project or self.project:
+				cwip = cwip or get_cwip_account(self.company)
+				row.default_account = cwip
+			elif row.expense_type:
+				row.default_account = get_expense_claim_account(row.expense_type, self.company)["account"]
 
 	def set_row_vat(self):
 		rejected = self.approval_status == "Rejected"

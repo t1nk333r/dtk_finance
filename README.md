@@ -17,6 +17,13 @@ One expense row is one invoice. The Expenses grid shows:
 - On every save the Taxes and Charges table is rebuilt: one line per row with VAT, on the
   company's **Input VAT Account**, with the row's description. Lines added by hand are replaced.
 
+### Rows with a project post to CWIP
+
+A row with a project (in its Accounting Dimensions, or on the claim) posts to the company's
+**Capital Work in Progress Account** (Company → Accounts) instead of its Expense Claim Type's
+account, e.g. CWIP instead of Travel Expenses. Its VAT stays on the Input VAT Account. Take the
+project off and the row goes back to the type's account on save.
+
 ### GL: one line per invoice
 
 Standard HRMS posts one GL line per expense account and per tax account, all with the claim's
@@ -47,8 +54,12 @@ On frappe_docker the app has to be in the image (or copied into every Python con
 backend, queue-short, queue-long and scheduler.
 
 Install creates the custom fields and the grid layout (`dtk_finance.setup`, run again on every
-migrate). Then, for each company: **Company → Input VAT Account**, pick its input VAT ledger
-account. Until that is set, a claim with VAT on it cannot be saved for that company.
+migrate). Then, for each company:
+
+- **Company → HR & Payroll → Input VAT Account**: its input VAT ledger account. Until it is set,
+  a claim with VAT cannot be saved for that company.
+- **Company → Accounts → Capital Work in Progress Account** (a standard ERPNext field): until it
+  is set, a claim with a project on a row cannot be saved for that company.
 
 If the site had the earlier Server Script "Expense Claim - Per-row VAT" and Client Script
 "Expense Claim - Row VAT preview", delete them: this app does their job.
