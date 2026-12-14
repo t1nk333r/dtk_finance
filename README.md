@@ -15,6 +15,7 @@ Tested on Frappe 15.126, ERPNext 15.93 and HRMS 15.54. The app needs ERPNext and
 
 - [What it does](#what-it-does)
 - [Install](#install)
+- [Staging](#staging)
 - [Set up](#set-up)
 - [Expense claims](#expense-claims)
 - [GL Preview](#gl-preview)
@@ -56,19 +57,83 @@ picks up a new app only on a full restart. The app is active only on sites where
 `install-app`.
 
 On frappe_docker, add `{"url": "https://github.com/t1nk333r/dtk_finance", "branch": "main"}` to
-`apps.json` and rebuild your image. Set the new image on every service, then add the app to the
-bench's app list (it lives on the `sites` volume, which keeps its old copy) and install it:
+`apps.json` and rebuild your image. Or layer the app onto the image you use now:
+
+```bash
+git clone https://github.com/t1nk333r/dtk_finance && cd dtk_finance
+docker build -f deploy/Containerfile --build-arg BASE_IMAGE=my-erpnext:v15 -t my-erpnext:v15-dtk .
+```
+
+Set the new image on every service, then add the app to the bench's app list (it lives on the
+`sites` volume, which keeps its old copy) and install it:
 
 ```bash
 docker compose up -d
-docker compose exec backend sh -c 'grep -qx dtk_finance sites/apps.txt || echo dtk_finance >> sites/apps.txt'
+docker compose exec backend sh -c "sed -i -e '\$a\\' sites/apps.txt; grep -qx dtk_finance sites/apps.txt || echo dtk_finance >> sites/apps.txt"
 docker compose exec backend bench --site <your-site> install-app dtk_finance
 docker compose restart backend queue-short queue-long scheduler
 ```
 
+The `sed` gives `apps.txt` a final newline first. Without one, the app's name would be appended
+to the last line, so the bench would not find it.
+
+Try it on [staging](#staging) before production.
+
 Install creates the custom fields and the Expense Claim layout. On a site that already has expense
 claims, the rows that exist at install get VAT Rate 0, so old claims do not gain VAT on their next
 save.
+
+## Staging
+
+Try the app on a staging copy before production. Run it on frappe_docker as a separate compose
+project, with its own volumes and port, so it shares nothing with production.
+
+1. **Build the image** with the app (see [Install](#install)), from the image production uses.
+2. **Start a staging stack.** Copy production's `compose.yaml`. Set the new image on every service
+   and pick a free port for `frontend`, e.g. `127.0.0.1:8097:8080`. Then:
+
+   ```bash
+   docker compose -p staging -f compose.yaml up -d
+   ```
+
+   The `create-site` service makes a fresh site with ERPNext and HRMS.
+3. **Use production data (recommended).** It shows how the app treats the claims you already have.
+   Take a backup on production, copy it in, restore it, and keep staging from sending mail or
+   running jobs:
+
+   ```bash
+   bench --site <your-site> backup --with-files                         # on production
+   docker cp <backup-folder> staging-backend-1:/tmp/backup
+   docker compose -p staging exec backend bench --site <staging-site> restore /tmp/backup/<db>.sql.gz \
+       --with-public-files /tmp/backup/<files>.tar --with-private-files /tmp/backup/<private-files>.tar \
+       --db-root-password <db-root-password>
+   docker compose -p staging exec backend bench --site <staging-site> set-config mute_emails 1
+   docker compose -p staging exec backend bench --site <staging-site> scheduler disable
+   ```
+
+   On a fresh site with no data, run the setup wizard and create a company, an employee, and an
+   Expense Claim Type with an account. Save one claim before you install the app.
+4. **Install** with `install-app`, then restart (see [Install](#install)), and do the [Set up](#set-up) for each
+   company.
+5. **Check:**
+
+   | Check | Expect |
+   |---|---|
+   | A claim from before the install, saved again | VAT Rate 0 on its rows; no VAT added |
+   | A new claim with VAT, no Input VAT Account set | Refused: "Set the Input VAT Account…" |
+   | A group account as Input VAT Account | Refused when the Company is saved |
+   | A claim with a project row, an HTML description and a 0% row, submitted | One expense line and one VAT line per invoice, description as remark, project row on CWIP, balanced |
+   | GL Preview on a draft (user who can submit) | The lines Submit would post; afterwards no new GL entries and the claim still a draft |
+   | GL Preview for an employee who can only read | Refused (403) |
+   | Cancel the submitted claim | Every account nets to 0 |
+   | In the browser (Ctrl + Shift + R) | VAT columns update while typing; Taxes & Charges hidden; GL Preview button at the top right |
+   | Optional: `uninstall-app dtk_finance` | Fields and layout gone, claims and GL kept, new claims post the HRMS way |
+
+6. **Remove staging** when done. This deletes its volumes and the staging data:
+
+   ```bash
+   docker compose -p staging -f compose.yaml down -v
+   ```
 
 ## Set up
 
