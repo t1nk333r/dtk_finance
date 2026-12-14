@@ -69,6 +69,9 @@ PROPERTIES = [
 	("Expense Claim Detail", "description", "columns", 2, "Int"),
 	("Expense Claim Detail", "amount", "columns", 2, "Int"),
 	("Expense Claim Detail", "sanctioned_amount", "in_list_view", 0, "Check"),
+	# Taxes & Charges section: filled by the app on save, so hidden (not removed). Its total
+	# still shows under Totals, and the GL Preview shows the VAT lines.
+	("Expense Claim", "taxes_and_charges_sb", "hidden", 1, "Check"),
 	# Taxes grid, 10 units: Account 2 | Rate 1 | Amount 2 | Total 2 | Description 3
 	("Expense Taxes and Charges", "account_head", "columns", 2, "Int"),
 	("Expense Taxes and Charges", "rate", "columns", 1, "Int"),
