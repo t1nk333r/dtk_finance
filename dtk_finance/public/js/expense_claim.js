@@ -7,9 +7,15 @@
 function dtk_row_vat(frm, cdt, cdn) {
 	const row = locals[cdt][cdn];
 	const base = frm.doc.approval_status === "Rejected" ? 0 : flt(row.sanctioned_amount);
-	const vat = flt((base * flt(row.custom_vat_rate)) / 100, 2);
+	// Rounded to the currency precision (System Settings), as on the server.
+	const vat = flt((base * flt(row.custom_vat_rate)) / 100, precision("custom_vat_amount", row));
 	frappe.model.set_value(cdt, cdn, "custom_vat_amount", vat);
-	frappe.model.set_value(cdt, cdn, "custom_amount_with_vat", flt(base + vat, 2));
+	frappe.model.set_value(
+		cdt,
+		cdn,
+		"custom_amount_with_vat",
+		flt(base + vat, precision("custom_amount_with_vat", row))
+	);
 }
 
 frappe.ui.form.on("Expense Claim Detail", {

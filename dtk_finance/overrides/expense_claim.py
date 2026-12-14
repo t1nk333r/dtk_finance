@@ -104,8 +104,13 @@ class ExpenseClaim(HRMSExpenseClaim):
 			# VAT follows what is reimbursed: the sanctioned amount. The desk form and the
 			# Frappe HR app copy amount to it; an API call or Data Import must send it itself.
 			base = 0 if rejected else flt(row.sanctioned_amount)
-			row.custom_vat_amount = flt(base * flt(row.custom_vat_rate) / 100, 2)
-			row.custom_amount_with_vat = flt(base + row.custom_vat_amount, 2)
+			# Rounded to the currency precision (System Settings), as the GL will be.
+			row.custom_vat_amount = flt(
+				base * flt(row.custom_vat_rate) / 100, row.precision("custom_vat_amount")
+			)
+			row.custom_amount_with_vat = flt(
+				base + row.custom_vat_amount, row.precision("custom_amount_with_vat")
+			)
 			if not row.custom_vat_amount:
 				continue
 

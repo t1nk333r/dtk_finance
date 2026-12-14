@@ -65,6 +65,9 @@ migrate). Then, for each company:
 
 - **Company → HR & Payroll → Input VAT Account**: its input VAT ledger account. Until it is set,
   a claim with VAT cannot be saved for that company.
+- **System Settings → Currency Precision = 4**: finance's choice, so VAT is kept to 4 decimals
+  (95.50 × 15% = 14.325) in the claim and the GL. It applies to every amount on the site. The
+  app rounds VAT to whatever the site's currency precision is.
 - **Company → Accounts → Capital Work in Progress Account** (a standard ERPNext field): until it
   is set, a claim with a project on a row cannot be saved for that company.
 
