@@ -1,20 +1,30 @@
 # Copyright (c) 2026 Abdulrahman Aloqayli
 # SPDX-License-Identifier: MIT
 
-"""Expense Claim that posts one GL line per invoice, each with its own remark.
+"""Expense Claim with VAT per invoice row, posted to the GL one line per invoice.
 
-HRMS builds one GL line per expense row and one per row of the Taxes and Charges table, then
-ERPNext merges lines that share an account and cost center, and every line gets the claim's
-single remark. Here each of those lines is tagged with its row (voucher_detail_no, part of
-ERPNext's merge key), so they stay apart, and takes the row's description as its remark. The
-payable line, the advance lines and the amounts are as HRMS makes them.
+One expense row is one invoice. Its VAT is VAT Rate (custom field, default 15) % of the
+sanctioned amount, 0 when the claim is Rejected; Amount + VAT is the two together. Amounts are
+before VAT: the VAT is paid on top.
 
-Cancelling reverses whatever lines the claim posted, so claims submitted before this app was
-installed cancel as before.
+On every save and submit, from the desk, the Frappe HR app, the REST API or a Data Import, the
+Taxes and Charges table is rebuilt from the rows: one line per row with VAT, on the company's
+Input VAT Account (custom field on Company), with the row's description. Tax lines added by
+hand are replaced.
+
+Posting: HRMS builds one GL line per expense row and per tax line, then ERPNext merges lines
+that share an account and cost center, and every line gets the claim's single remark. Here each
+of those lines is tagged with its row (voucher_detail_no, part of ERPNext's merge key), so they
+stay apart, and takes the row's description as its remark. The payable line, the advance lines
+and the amounts are as HRMS makes them. Cancelling reverses whatever lines the claim posted, so
+claims submitted before this app cancel as before.
 """
 
 import re
 
+import frappe
+from frappe import _
+from frappe.utils import flt
 from hrms.hr.doctype.expense_claim.expense_claim import ExpenseClaim as HRMSExpenseClaim
 
 ROW_DOCTYPES = ("Expense Claim Detail", "Expense Taxes and Charges")
@@ -25,11 +35,7 @@ TAG = re.compile(r"(<!--.*?-->|<[^>]*>)")  # as frappe.utils.strip_html
 
 
 def plain_text(html: str | None) -> str:
-	"""The text of a Text Editor value on one line.
-
-	Same steps as the Expense Claim VAT server script, which copies each row's description to its
-	VAT line, so an expense line and its VAT line carry the same remark.
-	"""
+	"""The text of a Text Editor value (the desk saves Description as HTML), on one line."""
 	text = html or ""
 	for tag in BLOCK_ENDS:
 		text = text.replace(tag, " ")
@@ -39,7 +45,51 @@ def plain_text(html: str | None) -> str:
 	return " ".join(text.split())
 
 
+def get_input_vat_account(company: str) -> str:
+	account = frappe.get_cached_value("Company", company, "custom_input_vat_account")
+	if not account:
+		frappe.throw(
+			_("Set the Input VAT Account on Company {0}: expense claims post their VAT there.").format(
+				frappe.bold(company)
+			),
+			title=_("No Input VAT Account"),
+		)
+	return account
+
+
 class ExpenseClaim(HRMSExpenseClaim):
+	def validate(self):
+		# Before HRMS's validate, which totals the taxes table this fills.
+		self.set_row_vat()
+		super().validate()
+
+	def set_row_vat(self):
+		rejected = self.approval_status == "Rejected"
+		vat_account = None
+
+		self.set("taxes", [])
+		for row in self.expenses:
+			# VAT follows what is reimbursed: the sanctioned amount. The desk form and the
+			# Frappe HR app copy amount to it; an API call or Data Import must send it itself.
+			base = 0 if rejected else flt(row.sanctioned_amount)
+			row.custom_vat_amount = flt(base * flt(row.custom_vat_rate) / 100, 2)
+			row.custom_amount_with_vat = flt(base + row.custom_vat_amount, 2)
+			if not row.custom_vat_amount:
+				continue
+
+			vat_account = vat_account or get_input_vat_account(self.company)
+			self.append(
+				"taxes",
+				{
+					"account_head": vat_account,
+					"rate": 0,  # ERPNext applies a rate to the whole claim total, not to one row
+					"tax_amount": row.custom_vat_amount,
+					"description": plain_text(row.description) or row.expense_type,
+					"cost_center": row.cost_center or self.cost_center,
+					"project": row.project,
+				},
+			)
+
 	def get_gl_dict(self, args, account_currency=None, item=None):
 		gl = super().get_gl_dict(args, account_currency, item)
 		if getattr(item, "doctype", None) in ROW_DOCTYPES:

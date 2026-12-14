@@ -10,8 +10,22 @@ app_license = "mit"
 
 required_apps = ["hrms"]
 
-# Expense Claim: one GL line per invoice row and per VAT line, each with the row's description
-# as its remark (dtk_finance.overrides.expense_claim).
+# Expense Claim: VAT per invoice row, and one GL line per invoice row and per VAT line, each with
+# the row's description as its remark (dtk_finance.overrides.expense_claim).
 override_doctype_class = {
 	"Expense Claim": "dtk_finance.overrides.expense_claim.ExpenseClaim",
 }
+
+doctype_js = {
+	"Expense Claim": "public/js/expense_claim.js",
+	"Company": "public/js/company.js",
+}
+
+doc_events = {
+	"Company": {"validate": "dtk_finance.company.validate"},
+}
+
+# Custom fields (Input VAT Account on Company; VAT Rate, VAT Amount, Amount + VAT, Invoice and
+# Supplier VAT No on the expense row) and the Expense Claim grid layout.
+after_install = "dtk_finance.setup.setup"
+after_migrate = "dtk_finance.setup.setup"
