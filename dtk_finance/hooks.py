@@ -26,6 +26,7 @@ doc_events = {
 }
 
 # Custom fields (Input VAT Account on Company; VAT Rate, VAT Amount, Amount + VAT, Invoice and
-# Supplier VAT No on the expense row) and the Expense Claim grid layout.
+# Supplier VAT No on the expense row), the Expenses grid columns, and the Taxes & Charges section
+# hidden (dtk_finance.setup).
 after_install = "dtk_finance.setup.setup"
 after_migrate = "dtk_finance.setup.setup"

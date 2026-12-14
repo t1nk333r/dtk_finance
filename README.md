@@ -1,34 +1,117 @@
 # DTK Finance
 
-Finance customizations for ERPNext / Frappe HR (v15).
+DTK Finance is a Frappe app for ERPNext / Frappe HR expense claims. Each row of an Expense Claim is
+one invoice with its own VAT. Each invoice gets its own lines in the General Ledger, and its
+description becomes their remark.
 
-## Expense Claim: VAT per invoice
+```
+Expense row (invoice) --> expense line  (type's account, or CWIP for a project)  remark: description
+                      --> VAT line      (company's Input VAT Account)              remark: description
+```
 
-One expense row is one invoice. The Expenses grid shows:
+Tested on Frappe 15.126, ERPNext 15.93 and HRMS 15.54. The app needs ERPNext and HRMS (v15).
+
+## Contents
+
+- [What it does](#what-it-does)
+- [Install](#install)
+- [Set up](#set-up)
+- [Expense claims](#expense-claims)
+- [GL Preview](#gl-preview)
+- [Update](#update)
+- [Migrate](#migrate)
+- [Uninstall](#uninstall)
+- [Limits](#limits)
+- [Troubleshooting](#troubleshooting)
+- [Security](#security)
+- [Development](#development)
+
+## What it does
+
+- Every expense row carries a **VAT Rate** (15 by default), a **VAT Amount** and an **Amount + VAT**,
+  plus an **Invoice** attachment and the **Supplier VAT No**.
+- On every save the claim's Taxes and Charges table is rebuilt from the rows: one VAT line per
+  invoice, on the company's **Input VAT Account**, with the invoice's description. This applies
+  however the claim arrives: the desk, the Frappe HR mobile app, the REST API or a Data Import.
+- Standard HRMS posts one GL line per expense account and one per tax account, and every line
+  carries the claim's single remark. With this app each invoice gets its own expense line and VAT
+  line, each with the invoice's description as remark.
+- A row with a **project** posts to the company's **Capital Work in Progress** account, not to its
+  expense type's account. Its VAT still goes to Input VAT.
+- **GL Preview** on a draft claim shows the lines that Submit would post, before you submit.
+
+## Install
+
+On a bench:
+
+```bash
+cd ~/frappe-bench
+bench get-app https://github.com/t1nk333r/dtk_finance
+bench --site <your-site> install-app dtk_finance
+bench restart
+```
+
+After a first install, a graceful `HUP` reload is not enough: Gunicorn runs with `--preload` and
+picks up a new app only on a full restart. The app is active only on sites where you ran
+`install-app`.
+
+On frappe_docker, add `{"url": "https://github.com/t1nk333r/dtk_finance", "branch": "main"}` to
+`apps.json` and rebuild your image. Set the new image on every service, then add the app to the
+bench's app list (it lives on the `sites` volume, which keeps its old copy) and install it:
+
+```bash
+docker compose up -d
+docker compose exec backend sh -c 'grep -qx dtk_finance sites/apps.txt || echo dtk_finance >> sites/apps.txt'
+docker compose exec backend bench --site <your-site> install-app dtk_finance
+docker compose restart backend queue-short queue-long scheduler
+```
+
+Install creates the custom fields and the Expense Claim layout. On a site that already has expense
+claims, the rows that exist at install get VAT Rate 0, so old claims do not gain VAT on their next
+save.
+
+## Set up
+
+For each company that has expense claims:
+
+1. **Company → HR & Payroll → Input VAT Account.** Pick the company's input VAT ledger account
+   (for example *VAT Input 15%*, Account Type *Tax*). The list shows only that company's ledger
+   accounts. Until it is set, a claim with VAT cannot be saved for that company.
+2. **Company → Accounts → Capital Work in Progress Account** (a standard ERPNext field). Until it
+   is set, a claim with a project on a row cannot be saved for that company.
+
+Then check:
+
+- **Expense Claim Types:** each type needs its expense account for the company, as in standard
+  HRMS.
+- **VAT Rate options:** 15, 5 and 0. A migrate resets them, so to offer other rates change
+  `CUSTOM_FIELDS` in `dtk_finance/setup.py`.
+- **Currency precision:** optional. The app rounds VAT to the site's currency precision. With the
+  default of 2 decimals and Banker's Rounding, 95.50 at 15% gives 14.32. With **System Settings →
+  Currency Precision** set to 4, it gives 14.325, in the claim and in the GL. That setting changes
+  every amount on the site, and an employee cannot be paid fractions of a halala or cent.
+
+## Expense claims
+
+The Expenses grid shows:
 
 | Date | Type | Description | Amount | VAT Amount | Amount + VAT |
 |---|---|---|---|---|---|
 
-- **Amount** is before VAT. **VAT Amount** is VAT Rate % of it (VAT Rate defaults to 15; set 0
-  for an invoice without VAT, in the row's edit form). **Amount + VAT** is what the row pays.
-- Each row also has **Invoice** (attachment) and **Supplier VAT No** in its edit form.
-- Sanctioned Amount is off the grid but still in the row's edit form; HRMS fills it from Amount.
-  VAT is worked out on the sanctioned amount (0 if the claim is Rejected).
-- On every save the Taxes and Charges table is rebuilt: one line per row with VAT, on the
-  company's **Input VAT Account**, with the row's description. Lines added by hand are replaced.
+- **Amount** is before VAT. The VAT is paid on top. **VAT Amount** is VAT Rate % of the sanctioned
+  amount, and 0 if the claim is Rejected. **Amount + VAT** is what the row pays.
+- **Sanctioned Amount** is off the grid but still in the row's edit form. HRMS copies Amount into it.
+  If an approver lowers it, VAT follows the lower figure.
+- To set **VAT Rate** to 0 for an invoice without VAT, open the row's edit form.
+- The **Taxes & Charges** section is hidden. The app fills it on save, and any line typed in by hand
+  is replaced. *Total Taxes and Charges* still shows under Totals, and GL Preview shows each VAT line.
 
-### Rows with a project post to CWIP
+**Project rows post to CWIP.** A row with a project, on the row itself or on the claim (also when
+the claim has only a Task), posts to the company's Capital Work in Progress Account in place of
+its type's account. Take the project off and the row goes back to the type's account on save. The
+row's *Default Account* updates when the claim is saved.
 
-A row with a project (in its Accounting Dimensions, or on the claim) posts to the company's
-**Capital Work in Progress Account** (Company → Accounts) instead of its Expense Claim Type's
-account, e.g. CWIP instead of Travel Expenses. Its VAT stays on the Input VAT Account. Take the
-project off and the row goes back to the type's account on save.
-
-### GL: one line per invoice
-
-Standard HRMS posts one GL line per expense account and per tax account, all with the claim's
-single remark. With this app each expense row and each VAT line gets its own GL line, with the
-row's description as its remark:
+**One GL line per invoice.** A submitted claim with two invoices posts:
 
 | Account | Debit | Credit | Remarks |
 |---|---|---|---|
@@ -38,42 +121,106 @@ row's description as its remark:
 | VAT Input 15% | 6.75 | | Breakfast |
 | Creditors (employee) | | 258.75 | the claim's remark |
 
-The payable line and advance lines are as HRMS makes them. Claims submitted before install keep
-their merged lines; cancelling works for claims from before and after.
+The employee line, advance lines and payment lines are as HRMS makes them. Claims submitted before
+the app was installed keep their merged lines, and cancelling works for claims from before and after.
 
-### GL Preview
+## GL Preview
 
-A saved draft claim has a **GL Preview** button at the top right of the form. It shows the GL
-lines a submit would post (account, debit, credit, party, project, cost center, remarks) with
-their totals and whether they balance. It posts them, reads them back and rolls back, as
-ERPNext's own ledger preview on invoices does, so nothing is kept. Save changes first.
+A saved draft claim has a **GL Preview** button at the top right of the form. It is shown to users
+who can submit expense claims. It lists the GL lines that Submit would post: account, debit,
+credit, party, project, cost center and remarks, with totals and a *Balanced* / *Not balanced*
+mark. If the claim is not approved yet, a note says that Submit needs Approval Status *Approved*.
 
-## Install
+Save changes first: the preview shows the saved claim. A submitted claim has its own *View →
+Accounting Ledger*.
 
-```sh
-bench get-app <path or git URL of this repo>
-bench --site <site> install-app dtk_finance
+## Update
+
+Back up first:
+
+```bash
+bench --site <your-site> backup --with-files
+```
+
+Then pull, migrate and restart:
+
+```bash
+cd ~/frappe-bench/apps/dtk_finance && git pull && cd ../..
+bench --site <your-site> migrate          # repeat for each site with dtk_finance
 bench restart
 ```
 
-On frappe_docker the app has to be in the image (or copied into every Python container and
-`pip install -e`'d), then `bench --site <site> install-app dtk_finance` and a restart of
-backend, queue-short, queue-long and scheduler.
+On frappe_docker, rebuild the image, set it on every service, `docker compose up -d`, then the
+migrate with `docker compose exec backend` and a restart of backend, queue-short, queue-long and
+scheduler.
 
-Install creates the custom fields and the grid layout (`dtk_finance.setup`, run again on every
-migrate). Then, for each company:
+## Migrate
 
-- **Company → HR & Payroll → Input VAT Account**: its input VAT ledger account. Until it is set,
-  a claim with VAT cannot be saved for that company.
-- **System Settings → Currency Precision = 4**: finance's choice, so VAT is kept to 4 decimals
-  (95.50 × 15% = 14.325) in the claim and the GL. It applies to every amount on the site. The
-  app rounds VAT to whatever the site's currency precision is.
-- **Company → Accounts → Capital Work in Progress Account** (a standard ERPNext field): until it
-  is set, a claim with a project on a row cannot be saved for that company.
+Run `bench --site <your-site> migrate` after every update, then `bench restart`. A migrate brings
+the custom fields up to date. It adds a missing layout setting (grid columns, the hidden Taxes &
+Charges section), but leaves one you have changed in Customize Form.
 
-If the site had the earlier Server Script "Expense Claim - Per-row VAT" and Client Script
-"Expense Claim - Row VAT preview", delete them: this app does their job.
+If a column or button is missing after an update, run the migrate and restart, then press
+Ctrl + Shift + R once in the browser to drop cached forms.
+
+## Uninstall
+
+```bash
+bench --site <your-site> backup --with-files
+bench --site <your-site> uninstall-app dtk_finance
+bench remove-app dtk_finance        # once no site uses it
+bench restart
+```
+
+`uninstall-app` deletes the app's custom fields and layout settings: Input VAT Account on Company,
+the VAT fields on expense rows, the grid columns and the hidden Taxes & Charges section. Frappe
+does not drop their database columns, so the values stay in the database but are no longer shown.
+Submitted claims and their GL entries stay as posted. New claims post the standard HRMS way.
+
+## Limits
+
+- **After submit:** HRMS lets the project of a submitted claim be changed and reposts its GL
+  without re-running the app's checks. The app refuses a change that would move a row between CWIP
+  and its type's account. Cancel and amend the claim instead.
+- **Budgets:** ERPNext checks budgets only for Expense accounts, so rows posted to CWIP (an Asset
+  account) skip budget checks.
+- **Clearing CWIP:** if CWIP accounting is enabled on any Asset Category, ERPNext blocks Journal
+  Entries that touch CWIP accounts. Move CWIP balances to the asset with Asset Capitalization.
+- **Live figures:** the form recalculates VAT and totals while you type. The figures saved on the
+  server are the ones that count.
+
+## Troubleshooting
+
+| Symptom | Check |
+|---|---|
+| "Set the Input VAT Account on Company X" | [Set up](#set-up), step 1 |
+| "Set the Capital Work in Progress Account on Company X" | [Set up](#set-up), step 2 |
+| "Set the default account for the Expense Claim Type" | The type has no account for this company: Expense Claim Type → Accounts |
+| VAT columns or GL Preview missing | Run the migrate and `bench restart`, then Ctrl + Shift + R |
+| GL lines still merged per account | The claim was submitted before the app was installed, or the app is not installed on this site (`bench --site <your-site> list-apps`) |
+| Row still on the type's account after adding a project | Save the claim: the account is set on save |
+| "adding or removing a project after submit…" | Cancel and amend the claim, then change the project |
+
+## Security
+
+- GL Preview runs the same posting as Submit, inside the request, then rolls everything back, as
+  ERPNext's own Accounting Ledger preview on invoices does. Nothing is kept: no GL or payment
+  ledger entries, and no outstanding amounts or other side effects.
+- GL Preview needs submit permission on Expense Claim, not just read. Posting runs ERPNext's checks
+  as the user, and a budget warning shows the cost center's spending, which employees who can only
+  read their own claims should not see.
+- The Input VAT Account must be a ledger account of the same company. The app checks this when
+  the Company is saved.
+
+## Development
+
+```bash
+python -m unittest dtk_finance.tests.test_text      # text helpers, no Frappe needed
+```
+
+Check the Expense Claim behaviour on a test site with ERPNext and HRMS before a release: save,
+submit, cancel and amend. Include a project row and an advance.
 
 ## License
 
-MIT
+MIT. Copyright (c) 2026 Abdulrahman Aloqayli. See [license.txt](license.txt).

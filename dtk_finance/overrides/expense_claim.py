@@ -22,9 +22,11 @@ of those lines is tagged with its row (voucher_detail_no, part of ERPNext's merg
 stay apart, and takes the row's description as its remark. The payable line, the advance lines
 and the amounts are as HRMS makes them. Cancelling reverses whatever lines the claim posted, so
 claims submitted before this app cancel as before.
-"""
 
-import re
+After submit, HRMS lets the project be changed and reposts the GL without running validate. A
+change that would move a row between CWIP and its type's account is refused, because the row's
+account cannot be changed after submit.
+"""
 
 import frappe
 from frappe import _
@@ -32,22 +34,9 @@ from frappe.utils import flt
 from hrms.hr.doctype.expense_claim.expense_claim import ExpenseClaim as HRMSExpenseClaim
 from hrms.hr.doctype.expense_claim.expense_claim import get_expense_claim_account
 
+from dtk_finance.text import plain_text
+
 ROW_DOCTYPES = ("Expense Claim Detail", "Expense Taxes and Charges")
-
-BLOCK_ENDS = ("</p>", "</div>", "</li>", "<br>", "<br/>", "<br />")
-ENTITIES = (("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", '"'), ("&#39;", "'"), ("&amp;", "&"))
-TAG = re.compile(r"(<!--.*?-->|<[^>]*>)")  # as frappe.utils.strip_html
-
-
-def plain_text(html: str | None) -> str:
-	"""The text of a Text Editor value (the desk saves Description as HTML), on one line."""
-	text = html or ""
-	for tag in BLOCK_ENDS:
-		text = text.replace(tag, " ")
-	text = TAG.sub("", text)
-	for entity, char in ENTITIES:
-		text = text.replace(entity, char)
-	return " ".join(text.split())
 
 
 def get_input_vat_account(company: str) -> str:
@@ -76,10 +65,30 @@ def get_cwip_account(company: str) -> str:
 
 class ExpenseClaim(HRMSExpenseClaim):
 	def validate(self):
-		# Before HRMS's validate, which keeps a row's account once set and totals the taxes table.
+		# HRMS fills the project from the task at the end of its validate; the CWIP switch needs
+		# it now.
+		if self.task and not self.project:
+			self.project = frappe.db.get_value("Task", self.task, "project")
+		# Before HRMS's validate, which keeps a row's account once set, checks advances against
+		# the VAT total and totals the taxes table.
 		self.set_row_accounts()
 		self.set_row_vat()
 		super().validate()
+
+	def before_update_after_submit(self):
+		before = self.get_doc_before_save()
+		if not before:
+			return
+		had_project = {row.name: bool(row.project or before.project) for row in before.expenses}
+		for row in self.expenses:
+			if row.name in had_project and bool(row.project or self.project) != had_project[row.name]:
+				frappe.throw(
+					_(
+						"Row {0}: adding or removing a project after submit would move the expense between"
+						" the CWIP account and {1}'s account. Cancel and amend the claim instead."
+					).format(row.idx, frappe.bold(row.expense_type)),
+					title=_("Project changed after submit"),
+				)
 
 	def set_row_accounts(self):
 		"""A row with a project posts to CWIP, any other row to its Expense Claim Type's account.
@@ -103,7 +112,7 @@ class ExpenseClaim(HRMSExpenseClaim):
 		for row in self.expenses:
 			# VAT follows what is reimbursed: the sanctioned amount. The desk form and the
 			# Frappe HR app copy amount to it; an API call or Data Import must send it itself.
-			base = 0 if rejected else flt(row.sanctioned_amount)
+			base = 0 if rejected else flt(row.sanctioned_amount, row.precision("sanctioned_amount"))
 			# Rounded to the currency precision (System Settings), as the GL will be.
 			row.custom_vat_amount = flt(
 				base * flt(row.custom_vat_rate) / 100, row.precision("custom_vat_amount")
@@ -126,6 +135,12 @@ class ExpenseClaim(HRMSExpenseClaim):
 					"project": row.project,
 				},
 			)
+
+		# HRMS checks advances against this before it recalculates it (validate_advances runs
+		# before calculate_taxes), so set it now.
+		self.total_taxes_and_charges = flt(
+			sum(flt(tax.tax_amount) for tax in self.taxes), self.precision("total_taxes_and_charges")
+		)
 
 	def get_gl_dict(self, args, account_currency=None, item=None):
 		gl = super().get_gl_dict(args, account_currency, item)

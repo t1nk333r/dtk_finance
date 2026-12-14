@@ -2,7 +2,12 @@
 # SPDX-License-Identifier: MIT
 
 """Custom fields and grid layout for the Expense Claim VAT. Run on install and every migrate;
-safe to run again."""
+safe to run again.
+
+Fields are created, or brought up to date, every time. A layout setting (Property Setter) is made
+only when there is none yet for that field and property, so a change made later in Customize
+Form stays.
+"""
 
 import frappe
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
@@ -72,7 +77,7 @@ PROPERTIES = [
 	# Taxes & Charges section: filled by the app on save, so hidden (not removed). Its total
 	# still shows under Totals, and the GL Preview shows the VAT lines.
 	("Expense Claim", "taxes_and_charges_sb", "hidden", 1, "Check"),
-	# Taxes grid, 10 units: Account 2 | Rate 1 | Amount 2 | Total 2 | Description 3
+	# Taxes grid, 10 units, for anyone who shows the section again: Account 2 | Rate 1 | Amount 2 | Total 2 | Description 3
 	("Expense Taxes and Charges", "account_head", "columns", 2, "Int"),
 	("Expense Taxes and Charges", "rate", "columns", 1, "Int"),
 	("Expense Taxes and Charges", "tax_amount", "columns", 2, "Int"),
@@ -83,15 +88,26 @@ PROPERTIES = [
 
 
 def setup():
+	# VAT Rate defaults to 15. Rows of claims made before the app would get that default too, and
+	# so gain VAT on their next save: give them 0 instead, once, when the column is first made.
+	new_vat_rate_column = not frappe.db.has_column("Expense Claim Detail", "custom_vat_rate")
+
 	for fields in CUSTOM_FIELDS.values():
 		for field in fields:
 			field["module"] = MODULE
+			field["is_system_generated"] = 1
 	create_custom_fields(CUSTOM_FIELDS, update=True)
 
+	if new_vat_rate_column:
+		frappe.db.sql("update `tabExpense Claim Detail` set custom_vat_rate = '0'")
+
 	for doctype, fieldname, prop, value, prop_type in PROPERTIES:
+		if frappe.db.exists(
+			"Property Setter", {"doc_type": doctype, "field_name": fieldname, "property": prop}
+		):
+			continue
 		ps = make_property_setter(doctype, fieldname, prop, value, prop_type, validate_fields_for_doctype=False)
-		if ps.module != MODULE:
-			ps.db_set("module", MODULE)
+		ps.db_set("module", MODULE)
 
 	for doctype in ("Company", "Expense Claim", "Expense Claim Detail", "Expense Taxes and Charges"):
 		frappe.clear_cache(doctype=doctype)
