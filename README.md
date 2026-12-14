@@ -41,6 +41,13 @@ row's description as its remark:
 The payable line and advance lines are as HRMS makes them. Claims submitted before install keep
 their merged lines; cancelling works for claims from before and after.
 
+### GL Preview
+
+A saved draft claim has a **GL Preview** button at the top right of the form. It shows the GL
+lines a submit would post (account, debit, credit, party, project, cost center, remarks) with
+their totals and whether they balance. It posts them, reads them back and rolls back, as
+ERPNext's own ledger preview on invoices does, so nothing is kept. Save changes first.
+
 ## Install
 
 ```sh
