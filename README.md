@@ -242,6 +242,11 @@ the VAT fields on expense rows, the grid columns and the hidden Taxes & Charges 
 does not drop their database columns, so the values stay in the database but are no longer shown.
 Submitted claims and their GL entries stay as posted. New claims post the standard HRMS way.
 
+Uninstalling leaves **System Settings → Currency Precision** as it is. It is a site setting, not
+part of the app. If you set it to 4 for VAT rounding (see [Set up](#set-up)), set it back to blank
+to return to the currency's own precision, usually 2 decimals. That changes every amount on the
+site, not just expense claims.
+
 ## Limits
 
 - **After submit:** HRMS lets the project of a submitted claim be changed and reposts its GL
