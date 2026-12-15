@@ -288,8 +288,22 @@ site, not just expense claims.
 python -m unittest dtk_finance.tests.test_text      # text helpers, no Frappe needed
 ```
 
-Check the Expense Claim behaviour on a test site with ERPNext and HRMS before a release: save,
-submit, cancel and amend. Include a project row and an advance.
+The Expense Claim tests need a bench with ERPNext and HRMS. Run them on a test site, never on
+production: they create *_Test DTK Company* with its accounts, expense claim types and an employee.
+
+```bash
+bench --site <test-site> set-config allow_tests true
+bench --site <test-site> run-tests --app dtk_finance
+```
+
+They cover VAT per row and its rounding, Rejected claims, the Input VAT Account and CWIP checks,
+CWIP for project rows, one GL line per invoice with its description, cancel, a project change
+after submit, GL Preview against the real submit, and setup keeping Customize Form changes.
+
+GitHub Actions runs them on every push and pull request (`bench-tests`), on a new bench for each
+supported line: v15 floor (Frappe and ERPNext 15.93.0, HRMS 15.54.1, as on NSS) and the latest
+version-15 branches. It also runs them weekly, to catch a version-15 change before a client
+updates. Before a release, also try an advance against a claim on a test site.
 
 ## License
 

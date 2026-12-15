@@ -30,3 +30,6 @@ doc_events = {
 # hidden (dtk_finance.setup).
 after_install = "dtk_finance.setup.setup"
 after_migrate = "dtk_finance.setup.setup"
+
+# bench run-tests --app dtk_finance on a new site
+before_tests = "dtk_finance.tests.before_tests"

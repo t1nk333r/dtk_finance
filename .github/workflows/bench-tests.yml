@@ -1,0 +1,47 @@
+# dtk_finance's Frappe integration tests (bench run-tests --app dtk_finance) on a real bench with
+# ERPNext and HRMS, on the Frappe lines the app supports:
+#   v15 floor   the oldest v15 a client runs (NSS), pinned by tag
+#   v15 latest  the version-15 branches
+# A weekly run catches a version-15 change that breaks the app before a client updates to it.
+name: bench-tests
+
+on:
+  push:
+    branches: [main]
+    paths: [dtk_finance/**, pyproject.toml, .github/workflows/bench-tests.yml, .github/workflows/bench-run.yml]
+  pull_request:
+    paths: [dtk_finance/**, pyproject.toml, .github/workflows/bench-tests.yml, .github/workflows/bench-run.yml]
+  schedule:
+    - cron: "41 2 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  supported:
+    name: ${{ matrix.line }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - line: v15 floor
+            frappe: v15.93.0
+            erpnext: v15.93.0
+            hrms: v15.54.1
+          - line: v15 latest
+            frappe: version-15
+            erpnext: version-15
+            hrms: version-15
+    uses: ./.github/workflows/bench-run.yml
+    with:
+      frappe: ${{ matrix.frappe }}
+      erpnext: ${{ matrix.erpnext }}
+      hrms: ${{ matrix.hrms }}
+      python: "3.11"
+      node: "20"
+      mariadb: "10.6"

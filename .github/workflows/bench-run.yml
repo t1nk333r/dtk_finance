@@ -1,0 +1,125 @@
+# One Frappe bench: MariaDB + Redis, frappe, erpnext and hrms at the given refs, dtk_finance from
+# this checkout, then bench run-tests --app dtk_finance. Called by bench-tests.yml once per Frappe
+# line.
+name: bench-run
+
+on:
+  workflow_call:
+    inputs:
+      frappe:
+        description: frappe branch or tag
+        type: string
+        required: true
+      erpnext:
+        type: string
+        required: true
+      hrms:
+        type: string
+        required: true
+      python:
+        type: string
+        required: true
+      node:
+        type: string
+        required: true
+      mariadb:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services:
+      redis-cache:
+        image: redis:alpine
+        ports: ["13000:6379"]
+      redis-queue:
+        image: redis:alpine
+        ports: ["11000:6379"]
+      mariadb:
+        image: mariadb:${{ inputs.mariadb }}
+        env:
+          MARIADB_ROOT_PASSWORD: root
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=2s --health-retries=20
+    env:
+      BENCH: /home/runner/frappe-bench
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: dtk_finance
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ inputs.python }}
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node }}
+
+      # pip and yarn downloads, per Frappe line; a new week starts a fresh cache so it does not grow
+      # without end.
+      - name: Cache week
+        id: week
+        run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/pip
+            ~/.cache/yarn
+          key: bench-${{ inputs.frappe }}-py${{ inputs.python }}-node${{ inputs.node }}-${{ steps.week.outputs.week }}
+          restore-keys: bench-${{ inputs.frappe }}-py${{ inputs.python }}-node${{ inputs.node }}-
+
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq mariadb-client
+          npm install -g yarn
+          yarn config set cache-folder ~/.cache/yarn
+          pip install frappe-bench
+          # The runner's mariadb client asks for TLS, which a MariaDB before 11.4 does not offer;
+          # Frappe's own calls to the mariadb client read this file too.
+          printf '[client]\nskip-ssl\n' > ~/.my.cnf
+
+      - name: Bench
+        run: |
+          mariadb --host 127.0.0.1 --port 3306 -u root -proot -e "SET GLOBAL character_set_server = 'utf8mb4'; SET GLOBAL collation_server = 'utf8mb4_unicode_ci'"
+          bench init --skip-redis-config-generation --skip-assets --frappe-branch "${{ inputs.frappe }}" --python "$(which python)" "$BENCH"
+          cd "$BENCH"
+          bench get-app --skip-assets --branch "${{ inputs.erpnext }}" erpnext
+          bench get-app --skip-assets --branch "${{ inputs.hrms }}" hrms
+          bench get-app --skip-assets "$GITHUB_WORKSPACE/dtk_finance"
+          bench setup requirements --dev
+          # Older frappe (15.93) imports the dropbox SDK, which needs pkg_resources: gone from
+          # setuptools 81, which a fresh env gets. A bench that has run for a while has the older one.
+          if env/bin/python -c "import dropbox" 2>&1 | grep -q "No module named 'pkg_resources'"; then
+            env/bin/pip install -q "setuptools<81"
+          fi
+        env:
+          CI: "Yes"
+
+      - name: Versions
+        working-directory: ${{ env.BENCH }}
+        run: bench version --format table || bench version
+
+      - name: Site
+        working-directory: ${{ env.BENCH }}
+        run: |
+          bench new-site --db-root-password root --admin-password admin test_site
+          bench --site test_site install-app erpnext hrms dtk_finance
+          bench --site test_site set-config allow_tests true
+        env:
+          CI: "Yes"
+
+      - name: Run tests
+        working-directory: ${{ env.BENCH }}
+        run: bench --site test_site run-tests --app dtk_finance
+        env:
+          CI: "Yes"
