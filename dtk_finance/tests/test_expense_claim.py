@@ -21,6 +21,7 @@ from dtk_finance.setup import setup
 COMPANY = "_Test DTK Company"
 ABBR = "_TDK"
 EMPLOYEE_USER = "dtk.claimant@example.com"
+APPROVER_USER = "dtk.approver@example.com"
 TRAVEL = "_Test DTK Travel"
 FOOD = "_Test DTK Food"
 VAT_ACCOUNT_NAME = "DTK VAT Input 15%"
@@ -69,6 +70,13 @@ def make_fixtures():
 				}
 			).insert()
 
+	# Newer HRMS 15 can require an approver on every claim (HR Settings: Expense Approver Mandatory).
+	if not frappe.db.exists("User", APPROVER_USER):
+		approver = frappe.get_doc(
+			{"doctype": "User", "email": APPROVER_USER, "first_name": "DTK Approver", "send_welcome_email": 0}
+		).insert()
+		approver.add_roles("Expense Approver")
+
 	employee = make_employee(EMPLOYEE_USER, company=COMPANY)
 	# make_employee picks any department; one of another company would fail the claim.
 	frappe.db.set_value("Employee", employee, "department", None)
@@ -101,6 +109,7 @@ class TestExpenseClaim(FrappeTestCase):
 				"payable_account": account("Creditors"),
 				"cost_center": account("Main"),
 				"approval_status": "Approved",
+				"expense_approver": APPROVER_USER,
 				**values,
 				"expenses": [
 					{
