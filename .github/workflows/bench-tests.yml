@@ -2,7 +2,8 @@
 # ERPNext and HRMS, on the Frappe lines the app supports:
 #   v15 floor   the oldest v15 a client runs (NSS), pinned by tag
 #   v15 latest  the version-15 branches
-# A weekly run catches a version-15 change that breaks the app before a client updates to it.
+#   v16 latest  the version-16 branches
+# A weekly run catches a change on those branches that breaks the app before a client updates.
 name: bench-tests
 
 on:

@@ -9,11 +9,12 @@ Expense row (invoice) --> expense line  (type's account, or CWIP for a project) 
                       --> VAT line      (company's Input VAT Account)              remark: description
 ```
 
-Tested on Frappe 15.126, ERPNext 15.93 and HRMS 15.54. The app needs ERPNext and HRMS (v15).
+Runs on Frappe, ERPNext and HRMS v15 and v16. See [Supported versions](#supported-versions).
 
 ## Contents
 
 - [What it does](#what-it-does)
+- [Supported versions](#supported-versions)
 - [Install](#install)
 - [Staging](#staging)
 - [Set up](#set-up)
@@ -40,6 +41,28 @@ Tested on Frappe 15.126, ERPNext 15.93 and HRMS 15.54. The app needs ERPNext and
 - A row with a **project** posts to the company's **Capital Work in Progress** account, not to its
   expense type's account. Its VAT still goes to Input VAT.
 - **GL Preview** on a draft claim shows the lines that Submit would post, before you submit.
+
+## Supported versions
+
+| Frappe line | Supported from | What CI runs the full test suite on, for every change |
+|---|---|---|
+| v15 | Frappe and ERPNext 15.93, HRMS 15.54.1 | 15.93.0 / HRMS 15.54.1 (pinned, as on NSS), and the latest `version-15` |
+| v16 | the v16 releases | the latest `version-16` |
+
+Each line runs on the Python and Node its Frappe asks for: 3.11 and 20 on v15, 3.14 and 24 on v16.
+Older v15 releases are not tested. `pyproject.toml` states the supported range for Frappe, ERPNext
+and HRMS: `bench get-app` warns on a bench outside it.
+
+The tests check the server side: VAT, accounts, GL lines and GL Preview. On v16 two things are not
+checked yet:
+
+- **The form in the browser:** the VAT columns, the live figures and the GL Preview button. They
+  were checked on v15.
+- **Multi-currency expense claims**, new in HRMS v16 and off by default (HR Settings → Enable
+  Multi-Currency Expense Claims). The VAT lines go through the same HRMS step that converts standard
+  tax lines to the company currency, but a claim in another currency has not been tried.
+
+On v16 the desk lives under `/desk/…`, and `/app/…` redirects there.
 
 ## Install
 
@@ -149,6 +172,11 @@ Then check:
 
 - **Expense Claim Types:** each type needs its expense account for the company, as in standard
   HRMS.
+- **Expense approver:** with **HR Settings → Expense Approver Mandatory In Expense Claim** ticked,
+  newer HRMS releases (the latest v15, and v16) refuse to save a claim without an approver. HRMS
+  15.54 applies that setting only in the Frappe HR mobile app. The box is ticked by default on v15
+  and unticked on v16. If it is ticked, set *Expense Approver* on each Employee, or on the claim,
+  before updating HRMS.
 - **VAT Rate options:** 15, 5 and 0. A migrate resets them, so to offer other rates change
   `CUSTOM_FIELDS` in `dtk_finance/setup.py`.
 - **Currency precision:** optional. The app rounds VAT to the site's currency precision. With the
@@ -301,9 +329,9 @@ CWIP for project rows, one GL line per invoice with its description, cancel, a p
 after submit, GL Preview against the real submit, and setup keeping Customize Form changes.
 
 GitHub Actions runs them on every push and pull request (`bench-tests`), on a new bench for each
-supported line: v15 floor (Frappe and ERPNext 15.93.0, HRMS 15.54.1, as on NSS) and the latest
-version-15 branches. It also runs them weekly, to catch a version-15 change before a client
-updates. Before a release, also try an advance against a claim on a test site.
+line in [Supported versions](#supported-versions). It also runs them weekly, to catch a change on
+the `version-15` or `version-16` branches before a client updates. Before a release, also try an
+advance against a claim, and the form in a browser, on a test site.
 
 ## License
 
