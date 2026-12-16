@@ -8,7 +8,9 @@ app_description = "Finance customizations for ERPNext / HRMS"
 app_email = "35288751+t1nk333r@users.noreply.github.com"
 app_license = "mit"
 
-required_apps = ["hrms"]
+# org/app, as HRMS writes it: a bare name makes install-app look the org up on the GitHub API,
+# which can fail on a rate limit.
+required_apps = ["frappe/hrms"]
 
 # Expense Claim: VAT per invoice row, and one GL line per invoice row and per VAT line, each with
 # the row's description as its remark (dtk_finance.overrides.expense_claim).
