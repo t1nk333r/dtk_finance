@@ -115,6 +115,8 @@ jobs:
           bench new-site --db-root-password root --admin-password admin test_site
           bench --site test_site install-app erpnext hrms dtk_finance
           bench --site test_site set-config allow_tests true
+          # v16 validates fields against the built UI islands' manifest, even in tests.
+          bench build
         env:
           CI: "Yes"
 
