@@ -33,15 +33,28 @@ jobs:
             frappe: v15.93.0
             erpnext: v15.93.0
             hrms: v15.54.1
+            python: "3.11"
+            node: "20"
+            mariadb: "10.6"
           - line: v15 latest
             frappe: version-15
             erpnext: version-15
             hrms: version-15
+            python: "3.11"
+            node: "20"
+            mariadb: "10.6"
+          - line: v16 latest
+            frappe: version-16
+            erpnext: version-16
+            hrms: version-16
+            python: "3.14"
+            node: "24"
+            mariadb: "11.8"
     uses: ./.github/workflows/bench-run.yml
     with:
       frappe: ${{ matrix.frappe }}
       erpnext: ${{ matrix.erpnext }}
       hrms: ${{ matrix.hrms }}
-      python: "3.11"
-      node: "20"
-      mariadb: "10.6"
+      python: ${{ matrix.python }}
+      node: ${{ matrix.node }}
+      mariadb: ${{ matrix.mariadb }}
